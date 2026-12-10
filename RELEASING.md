@@ -23,8 +23,10 @@ Users install the extension from a zip attached to a GitHub Release ("Load unpac
    git init -b main
    git add .
    git commit -m "Initial commit"
-   gh repo create pr-quality-reviewer --public --source=. --push
+   gh repo create pr-quality-review --public --source=. --push
    ```
+
+   This project is already published at <https://github.com/cB-Amrit-Anand/pr-quality-review>; skip this section.
 
    Use `--private` instead of `--public` if you only want to share with people you add to the repo. Private repos need the user to be logged in to GitHub to download release assets.
 
@@ -69,7 +71,7 @@ Users install the extension from a zip attached to a GitHub Release ("Load unpac
 
 ## Tell users
 
-Share the link `https://github.com/<you>/pr-quality-reviewer/releases/latest`. The README's "Install from a GitHub release" section has the steps, prerequisites, update and uninstall instructions.
+Share the link `https://github.com/cB-Amrit-Anand/pr-quality-review/releases/latest`. The README's "Install from a GitHub release" section has the steps, prerequisites, update and uninstall instructions.
 
 ## Notes
 
