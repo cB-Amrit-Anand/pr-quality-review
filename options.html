@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PR Quality Reviewer: Settings</title>
+  <link rel="stylesheet" href="styles/base.css">
+  <style>
+    .page { max-width: 760px; margin: 0 auto; padding: 32px 24px 80px; }
+    header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+    header img { width: 32px; height: 32px; }
+    header h1 { font-size: 20px; margin: 0; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; margin-bottom: 18px; }
+    .card h2 { font-size: 15px; margin: 0 0 4px; }
+    .card > p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    .field { margin-bottom: 16px; }
+    .field:last-child { margin-bottom: 0; }
+    label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; }
+    .hint { font-size: 12.5px; color: var(--muted); margin-top: 5px; }
+    .inline { display: flex; gap: 8px; align-items: center; }
+    .inline input { flex: 1; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .status { font-size: 13px; margin-top: 6px; min-height: 18px; }
+    .ok { color: var(--green); }
+    .err { color: var(--red); }
+    .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); padding: 12px 24px; }
+    .savebar .inner { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+    .savebar .spacer { flex: 1; }
+    code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <img src="icons/icon48.png" alt="">
+      <h1>PR Quality Reviewer: Settings</h1>
+    </header>
+
+    <section class="card">
+      <h2>Anthropic</h2>
+      <p>Reviews are sent from your browser straight to the Anthropic API with your key.</p>
+      <div class="field">
+        <label for="anthropicKey">API key</label>
+        <div class="inline">
+          <input type="password" id="anthropicKey" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+          <button class="btn" id="toggleKey" type="button">Show</button>
+          <button class="btn" id="testKey" type="button">Test key</button>
+        </div>
+        <div class="status" id="keyStatus"></div>
+      </div>
+      <div class="two">
+        <div class="field">
+          <label for="model">Default model</label>
+          <select id="model"></select>
+        </div>
+        <div class="field">
+          <label for="customModel">Custom model ID (optional)</label>
+          <input type="text" id="customModel" list="modelList" placeholder="Overrides the default" spellcheck="false">
+          <datalist id="modelList"></datalist>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Repository access</h2>
+      <p>GitLab (including self-hosted) uses your logged-in browser session, so a token is usually not needed. GitHub needs a token for private repositories.</p>
+      <div class="field">
+        <label for="githubToken">GitHub token</label>
+        <input type="password" id="githubToken" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+        <div class="hint">Fine-grained token with read-only <code>Pull requests</code> and <code>Contents</code> access. Leave empty for public repositories only.</div>
+      </div>
+      <div class="field">
+        <label for="gitlabToken">GitLab token (optional)</label>
+        <input type="password" id="gitlabToken" placeholder="glpat-..." autocomplete="off" spellcheck="false">
+        <div class="hint">Only if reading via your session fails. Personal access token with <code>read_api</code> scope.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Review rules</h2>
+      <p>What the review checks. One criterion per line; the report scores each one.</p>
+      <div class="field">
+        <label for="checklist">Review checklist</label>
+        <textarea id="checklist" rows="9"></textarea>
+        <div class="hint"><a href="#" id="resetChecklist">Reset to default checklist</a></div>
+      </div>
+      <div class="field">
+        <label for="context">Project context and extra instructions (optional)</label>
+        <textarea id="context" rows="5" placeholder="e.g. Laravel 10 + Vue 3. Use the shared ApiService for all HTTP calls. Reusable UI components live in resources/js/components/common. Flag any raw SQL."></textarea>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Diff handling</h2>
+      <p>Skipping generated files and capping the size keeps reviews fast and cheap.</p>
+      <div class="two">
+        <div class="field">
+          <label for="ignore">Files to skip</label>
+          <textarea id="ignore" rows="10" spellcheck="false"></textarea>
+          <div class="hint">One per line: a file name (<code>yarn.lock</code>), an extension (<code>*.min.js</code>) or a folder (<code>dist/</code>).</div>
+        </div>
+        <div class="field">
+          <label for="maxDiffChars">Maximum diff size (characters)</label>
+          <input type="number" id="maxDiffChars" min="20000" max="600000" step="10000">
+          <div class="hint">Default and maximum: 600,000 characters (about 150,000 tokens). Lower it to cut cost and time. Files beyond the limit are listed in the report as not reviewed.</div>
+        </div>
+        <div class="field">
+          <label for="styleSkipChars">Skip CSS/SCSS when the diff is larger than (characters)</label>
+          <input type="number" id="styleSkipChars" min="0" max="600000" step="10000">
+          <div class="hint">Stylesheets (<code>.css</code>, <code>.scss</code>, <code>.sass</code>, <code>.less</code>) are reviewed like any other file, but skipped when the whole reviewable diff is bigger than this. Default 150,000 (about 40,000 tokens). Use 0 to never skip them.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="savebar">
+    <div class="inner">
+      <span class="status" id="saveStatus"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-primary" id="save">Save settings</button>
+    </div>
+  </div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

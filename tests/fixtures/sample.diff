@@ -1,0 +1,22 @@
+diff --git a/app/Services/BeneficiaryService.php b/app/Services/BeneficiaryService.php
+--- a/app/Services/BeneficiaryService.php
++++ b/app/Services/BeneficiaryService.php
+@@ -38,6 +38,12 @@ class BeneficiaryService
+     public function search(Request $request)
+     {
+         $query = Beneficiary::query();
++        if ($request->district) {
++            $query->whereRaw("district_id = " . $request->district);
++        }
++        if ($request->scheme) {
++            $query->where('scheme_id', $request->scheme);
++        }
+         return $query->paginate(25);
+     }
+ }
+diff --git a/composer.lock b/composer.lock
+--- a/composer.lock
++++ b/composer.lock
+@@ -1 +1 @@
+-a
++b

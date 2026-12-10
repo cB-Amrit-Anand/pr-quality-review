@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PR Quality Reviewer</title>
+  <link rel="stylesheet" href="styles/base.css">
+  <style>
+    body { width: 330px; background: var(--surface); }
+    .wrap { padding: 14px 16px 12px; }
+    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .head img { width: 22px; height: 22px; }
+    .head h1 { font-size: 15px; margin: 0; flex: 1; }
+    .icon-btn { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 16px; padding: 2px 4px; border-radius: 6px; }
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+    .pr { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+    .pr .platform { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+    .pr .label { font-weight: 600; word-break: break-all; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+    .row { margin-bottom: 12px; }
+    .btn-primary { width: 100%; padding: 9px 14px; }
+    .note { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+    .warn { background: var(--amber-soft); color: var(--amber); padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <img src="icons/icon48.png" alt="">
+      <h1>PR Quality Reviewer</h1>
+      <button class="icon-btn" id="settings" title="Settings">⚙</button>
+    </div>
+
+    <div id="no-key" class="warn hidden">
+      Add your Anthropic API key to start reviewing.
+      <div style="margin-top:8px"><button class="btn" id="open-settings">Open settings</button></div>
+    </div>
+
+    <div id="not-pr" class="hidden">
+      <p class="note">Open a GitHub pull request or a GitLab merge request, then click this button again.</p>
+    </div>
+
+    <div id="ready" class="hidden">
+      <div class="pr">
+        <div class="platform" id="platform"></div>
+        <div class="label" id="label"></div>
+      </div>
+      <div class="row">
+        <label for="model">Model</label>
+        <select id="model"></select>
+      </div>
+      <button class="btn btn-primary" id="review">Review code quality</button>
+    </div>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

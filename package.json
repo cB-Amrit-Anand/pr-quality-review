@@ -1,0 +1,12 @@
+{
+  "name": "pr-quality-reviewer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome extension that reviews GitHub PRs and GitLab MRs with Claude. No build step; this file only defines test scripts.",
+  "scripts": {
+    "test": "node tests/unit.test.mjs",
+    "test:e2e": "python3 tests/e2e.py",
+    "package": "./scripts/package.sh"
+  }
+}
