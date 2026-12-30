@@ -1,6 +1,6 @@
 import { loadSettings, MODELS, effectiveModel } from './lib/settings.js';
 import { detectPr } from './lib/sources.js';
-import { gitlabPattern, hasSiteAccess, siteOrigin } from './lib/popup-sites.js';
+import { gitlabPattern, hasSiteAccess, needsSiteAccessReload, siteOrigin } from './lib/popup-sites.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,6 +15,14 @@ async function setupSiteAccess(origin) {
   const pattern = gitlabPattern(origin);
   if (!pattern) return;
   const button = $('site-access');
+  const status = $('site-status');
+  if (needsSiteAccessReload()) {
+    button.textContent = 'Reload extension';
+    button.classList.remove('hidden');
+    status.textContent = 'Chrome needs to load the updated site permissions. Keep Developer mode on in chrome://extensions, reload, then reopen the toolbar to enable automatic popups.';
+    button.addEventListener('click', () => chrome.runtime.reload());
+    return;
+  }
   let allowed = await hasSiteAccess(pattern);
   const label = () => {
     button.textContent = `${allowed ? 'Disable' : 'Enable'} automatic popups on ${new URL(origin).host}`;
@@ -23,15 +31,22 @@ async function setupSiteAccess(origin) {
   button.classList.remove('hidden');
   button.addEventListener('click', async () => {
     button.disabled = true;
+    status.textContent = '';
     try {
       const request = { origins: [pattern] };
-      if (allowed) await chrome.permissions.remove(request);
-      else await chrome.permissions.request(request);
+      const adding = !allowed;
+      const granted = adding ? await chrome.permissions.request(request) : await chrome.permissions.remove(request);
       allowed = await hasSiteAccess(pattern);
       label();
-      $('site-status').textContent = allowed ? 'Automatic popups enabled.' : 'Use the toolbar icon to open the reviewer.';
-    } catch {
-      $('site-status').textContent = 'Could not change site access. Check extension permissions in Chrome.';
+      if (adding && !granted && !allowed) {
+        status.textContent = 'Access declined. You can still review from the toolbar.';
+      } else if (allowed !== adding) {
+        status.textContent = 'Site access did not change. Open Git websites to try again.';
+      } else {
+        status.textContent = allowed ? 'Automatic popups enabled.' : 'Use the toolbar icon to open the reviewer.';
+      }
+    } catch (error) {
+      status.textContent = `Could not change site access. ${error.message} Open Git websites to try again.`;
     } finally {
       button.disabled = false;
     }

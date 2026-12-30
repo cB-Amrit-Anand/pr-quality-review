@@ -41,6 +41,7 @@ You need:
 | Chrome says developer-mode extensions are risky | Expected for extensions not from the Chrome Web Store. You can dismiss it. |
 | "Add your Anthropic API key in Settings first" | Open **Options** and paste your key, then **Save settings**. |
 | GitHub 404 on a private repo | Log in to GitHub in Chrome and start the review from the PR tab. If it still fails, add a GitHub token in Settings. |
+| Could not change site access after an update | In `chrome://extensions`, keep **Developer mode** on and reload **PR Quality Reviewer**. Reopen the toolbar on the merge request and try **Enable automatic popups** again. If Chrome still refuses, open **Git websites** and check the error when you click **Add website**. Manual reviews remain available. |
 | Re-run or Comment says the tab is no longer available | Open the PR/MR page in a tab and start again from the extension button. |
 
 ## Install for development

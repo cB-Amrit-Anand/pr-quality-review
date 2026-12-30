@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1 (2026-12-30)
+
+- Offer to reload the extension when Chrome still has the older permissions loaded. The toolbar and Settings now show Chrome's reason when a site access change fails.
+
 ## 1.9.0 (2026-12-30)
 
 - Add and remove self-hosted GitLab websites directly in Settings. The toolbar's Git websites link prefills the current site. Chrome saves access for each approved site and uses it for automatic popups.

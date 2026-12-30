@@ -1,6 +1,6 @@
 import { loadSettings, saveSettings, MODELS, DEFAULT_CHECKLIST, DEFAULTS } from './lib/settings.js';
 import { testKey } from './lib/claude.js';
-import { addedSites, BUILT_IN_SITES, gitlabPattern, siteOrigin } from './lib/popup-sites.js';
+import { addedSites, BUILT_IN_SITES, gitlabPattern, needsSiteAccessReload, siteOrigin } from './lib/popup-sites.js';
 
 const $ = (id) => document.getElementById(id);
 const FIELDS = ['anthropicKey', 'model', 'customModel', 'autoPopup', 'githubToken', 'gitlabToken', 'checklist', 'context', 'ignore', 'maxDiffChars', 'styleSkipChars'];
@@ -14,6 +14,15 @@ function setStatus(el, text, cls = '') {
 function setupWebsites() {
   const input = $('siteUrl');
   const status = $('siteStatus');
+  if (needsSiteAccessReload()) {
+    input.disabled = true;
+    const button = $('addSite');
+    button.type = 'button';
+    button.textContent = 'Reload extension';
+    button.addEventListener('click', () => chrome.runtime.reload());
+    $('siteHint').textContent = 'Chrome needs to load the updated site permissions. Save any edits and keep Developer mode on in chrome://extensions before reloading. Then reopen Settings to add the website.';
+    return;
+  }
   let sites = [];
 
   function siteRow(origin) {
@@ -59,8 +68,8 @@ function setupWebsites() {
       if (add) input.value = '';
       input.focus();
       setStatus(status, `${add ? 'Added' : 'Removed'} ${origin}.`, 'ok');
-    } catch {
-      setStatus(status, 'Could not update site access. Check extension permissions in Chrome and try again.', 'err');
+    } catch (error) {
+      setStatus(status, `Could not update site access. ${error.message} Check site access in chrome://extensions.`, 'err');
     } finally {
       button.disabled = false;
     }

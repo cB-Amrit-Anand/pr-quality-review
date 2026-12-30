@@ -18,7 +18,14 @@ window.chrome = {
     get: async (defs) => Object.assign({}, defs, window.chrome.storage.local._d),
     set: async (v) => Object.assign(window.chrome.storage.local._d, v),
   }},
-  runtime: { openOptionsPage: () => {}, getURL: (p) => '/' + p, getManifest: () => ({host_permissions: ['https://github.com/*', 'https://gitlab.com/*']}) },
+  runtime: {
+    openOptionsPage: () => {}, getURL: (p) => '/' + p,
+    reload: () => { window.extensionReloaded = true; },
+    getManifest: () => ({
+      host_permissions: ['https://github.com/*', 'https://gitlab.com/*'],
+      optional_host_permissions: window.oldManifest ? undefined : ['https://*/*', 'http://*/*'],
+    }),
+  },
   action: { openPopup: async () => {} },
   permissions: {
     onAdded: { addListener: (fn) => { window.sitesAdded = fn; } },
@@ -26,6 +33,7 @@ window.chrome = {
     getAll: async () => ({ origins: [...chrome.runtime.getManifest().host_permissions, ...window.originsGranted] }),
     request: async ({origins}) => {
       window.siteRequests.push(origins);
+      if (window.siteError) throw new Error(window.siteError);
       if (window.denySite) return false;
       window.originsGranted.push(...origins);
       sessionStorage.setItem('sites', JSON.stringify(window.originsGranted));
@@ -224,7 +232,8 @@ with sync_playwright() as p:
     assert page2.locator("#site-access").is_hidden()
     assert page2.locator("#manage-sites").get_attribute("href") == "options.html#git-websites"
     page2.screenshot(path=OUT + "/shot_popup.png")
-    page2.add_init_script("window.mockTab = 'https://git.example.org/?project=private'")
+    page2.add_init_script("window.mockTab = sessionStorage.getItem('mockTab')")
+    page2.evaluate("sessionStorage.setItem('mockTab', 'https://git.example.org/?project=private')")
     page2.reload()
     page2.wait_for_selector("#not-pr")
     href = page2.locator("#manage-sites").get_attribute("href")
@@ -232,13 +241,43 @@ with sync_playwright() as p:
     page2.goto("http://localhost:8765/" + href)
     page2.wait_for_function("document.querySelector('#siteUrl').value === 'https://git.example.org'")
     assert page2.evaluate("siteRequests") == []
-    page2.add_init_script("window.mockTab = 'https://git.example.org/teams/app/-/merge_requests/18'")
+    page2.evaluate("sessionStorage.setItem('mockTab', 'https://git.example.org/teams/app/-/merge_requests/18')")
     page2.goto("http://localhost:8765/popup.html")
     page2.click("#site-access")
     assert page2.evaluate("window.originsGranted") == ["https://git.example.org/*"]
     assert "Disable" in page2.locator("#site-access").inner_text()
     page2.click("#site-access")
     assert page2.evaluate("window.originsGranted") == []
+    page2.evaluate("window.denySite = true")
+    page2.click("#site-access")
+    assert "Access declined" in page2.locator("#site-status").inner_text()
+    assert page2.locator("#review").is_enabled()
+    for view, button, status in [("popup.html", "#site-access", "#site-status"), (href, "#addSite", "#siteStatus")]:
+        page2.goto("http://localhost:8765/" + view)
+        if view == href:
+            page2.wait_for_function("document.querySelector('#siteUrl').value === 'https://git.example.org'")
+        page2.evaluate("window.siteError = 'Blocked by policy.'")
+        page2.click(button)
+        assert "Blocked by policy." in page2.locator(status).inner_text()
+        assert page2.locator(button).is_enabled()
+        assert page2.evaluate("siteRequests") == [["https://git.example.org/*"]]
+        assert page2.evaluate("!window.extensionReloaded")
+
+    # Updated scripts can run against an old manifest until the unpacked extension reloads.
+    page2.add_init_script("window.oldManifest = true")
+    for view in ["popup.html", href]:
+        page2.goto("http://localhost:8765/" + view)
+        reload_button = page2.get_by_role("button", name="Reload extension")
+        reload_button.wait_for()
+        assert page2.evaluate("!window.extensionReloaded")
+        if view == "popup.html":
+            assert page2.locator("#review").is_enabled()
+        else:
+            assert page2.locator("#siteUrl").is_disabled()
+            assert page2.locator("#save").is_enabled()
+        reload_button.click()
+        assert page2.evaluate("window.extensionReloaded")
+        assert page2.evaluate("siteRequests") == []
     b.close()
 
 h = captured["headers"]
