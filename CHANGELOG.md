@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.9.0 (2026-12-30)
+
+- Add and remove self-hosted GitLab websites directly in Settings. The toolbar's Git websites link prefills the current site. Chrome saves access for each approved site and uses it for automatic popups.
+
+## 1.8.0 (2026-12-30)
+
+- The toolbar popup opens when you enter GitHub or GitLab and when you open a pull or merge request in the active tab. Switching between views of the same request won't reopen it. Click **Review code quality** to start a review.
+- Settings can limit automatic popups to review pages or disable them. Self-hosted GitLab users can grant access to their own site from the toolbar popup on a merge request.
+
+## 1.7.0 (2026-12-30)
+
+- Each issue now identifies the affected checklist parameter, links to the relevant code and describes the defect and its impact in two short lines.
+- Reviews request one to three numbered fix steps per issue. Reports, PDFs, Markdown and PR comments share the new layout. Older reviews keep their original suggestions.
+
+## 1.6.1 (2026-12-11)
+
+- Fix: "no issues" with a low score on models that cannot be forced to call a tool. The model sometimes wrote its tool-call markup inside the nested `issues` string, so the list was lost (visible in the "Technical details" box). In that mode each issue is now its own flat `report_issue` tool call, merged with `submit_review`; issues are sorted by severity.
+
+## 1.6.0 (2026-12-11)
+
+- Score explained in the report: a short "why" line under the title (Poor 1-4, Average 5-8, Good 9-10) from a new `score_reason` field, with a fallback built from the issue counts. Also in the Markdown export.
+- Score is tied to the issues: a critical issue caps it at 4, a major issue at 7. The prompt scale matches the bands.
+- Fix for "no issues" with a low score: issue objects with alternative field names (description, path, lines...) and arrays wrapped in text are now accepted; the prompt insists on real JSON arrays; when an unreliable result still happens the report shows a "Technical details" box with what the model sent for `issues`.
+
 ## 1.5.2 (2026-12-10)
 
 - Fix: some reviews showed "No issues found" with a low score. Nested lists that the model returned as a JSON string (e.g. `issues`) were being dropped; they are now parsed. If a review is still self-contradictory after the automatic retry, the report and Markdown now say it is unreliable and suggest a re-run, instead of showing a green "No issues found".

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { prepareDiff, parseDiff, isIgnored, parseIgnore } from '../lib/diff.js';
 import { detectPr, fetchPr, fileLink, reportFileName, gitlabInPage, githubInPage } from '../lib/sources.js';
 import { postComment, githubCommentInPage, gitlabCommentInPage } from '../lib/comment.js';
+import { scoreBand, scoreWhy } from '../lib/markdown.js';
 import { reviewToMarkdown } from '../lib/markdown.js';
 import { buildUserMessage, REVIEW_TOOL, runReview, normalize, isInconsistent } from '../lib/claude.js';
 import { DEFAULT_IGNORE, DEFAULT_CHECKLIST } from '../lib/settings.js';
+import { addedSites, gitlabPattern, siteOrigin } from '../lib/popup-sites.js';
 
 const DIFF = `diff --git a/src/user.js b/src/user.js
 index 111..222 100644
@@ -303,6 +305,13 @@ assert.equal(rr3.review.issues.length, 1);
 // issues come before the long optional sections in the tool schema
 const keys = Object.keys(REVIEW_TOOL.input_schema.properties);
 assert.ok(keys.indexOf('issues') < keys.indexOf('checklist'));
+const issueSchema = REVIEW_TOOL.input_schema.properties.issues.items;
+for (const key of ['category', 'file', 'line', 'title', 'detail', 'fix_steps']) {
+  assert.ok(issueSchema.required.includes(key));
+}
+assert.equal(issueSchema.properties.fix_steps.type, 'array');
+assert.equal(issueSchema.properties.fix_steps.minItems, 1);
+assert.equal(issueSchema.properties.fix_steps.maxItems, 3);
 
 // file links + PDF file name
 const ghp = detectPr('https://github.com/org/repo/pull/12');
@@ -329,6 +338,68 @@ const badMd = reviewToMarkdown({ pr: detectPr('https://github.com/org/repo/pull/
 assert.match(badMd, /not reliable/);
 assert.ok(!badMd.includes('No issues found.'));
 
+// score: bands, caps from issues, "why" text, tolerant issue parsing
+assert.deepEqual([3, 4, 5, 8, 9, 10].map((n) => scoreBand(n).label), ['Poor', 'Poor', 'Average', 'Average', 'Good', 'Good']);
+const mk = (sev, score) => normalize({ verdict: 'request_changes', quality_score: score, summary: 's', issues: [{ severity: sev, category: 'Bug', file: 'a', title: 't', detail: 'd' }] });
+assert.equal(mk('critical', 9).quality_score, 4);
+assert.equal(mk('major', 9).quality_score, 7);
+assert.equal(mk('minor', 9).quality_score, 9);
+assert.match(scoreWhy(mk('major', 6)), /1 major issue found/);
+assert.equal(scoreWhy({ ...mk('major', 6), score_reason: 'Because X.' }), 'Because X.');
+const alt = normalize({ verdict: 'approve', quality_score: 8, issues: '[{"severity":"Major","description":"Broken","path":"a.js","lines":"3-4","name":"Bad"}]' });
+assert.equal(alt.issues[0].title, 'Bad');
+assert.equal(alt.issues[0].detail, 'Broken');
+assert.equal(alt.issues[0].file, 'a.js');
+assert.equal(alt.issues[0].line, '3-4');
+assert.equal(alt.issues[0].severity, 'major');
+assert.equal(normalize({ issues: 'Here are the issues: [{"title":"x"}] done' }).issues.length, 1);
+assert.match(reviewToMarkdown({ pr: detectPr('https://github.com/org/repo/pull/12'), meta: { title: 'T' }, review: mk('major', 6), prepared: { skipped: [] }, model: 'm' }), /Why 6\/10:\*\* Based on 1 major issue/);
+
+// Keep custom criteria and ordered actions. Accept older suggestions without inventing fixes.
+const finding = (fields) => normalize({ issues: [{ title: 'Wrong scope', ...fields }] }).issues[0];
+const scoped = finding({
+  parameter: 'Tenant isolation', fix_steps: ['1. Scope the query.', '', null, '2) Test another tenant.'],
+  detail: 'Wrong scope',
+});
+assert.equal(scoped.category, 'Tenant isolation');
+assert.equal(scoped.detail, '');
+assert.deepEqual(scoped.fix_steps, ['Scope the query.', 'Test another tenant.']);
+assert.deepEqual(finding({ fix_steps: '["Use `limit`.", "Check the last page."]' }).fix_steps, ['Use `limit`.', 'Check the last page.']);
+assert.deepEqual(finding({ steps: '1. Set the flag.\n2. Clear it on exit.' }).fix_steps, ['Set the flag.', 'Clear it on exit.']);
+assert.deepEqual(finding({ fix_steps: [], suggestion: 'call()\nreturn value' }).fix_steps, ['call()\nreturn value']);
+assert.deepEqual(finding({ suggestion: '[1, 2]' }).fix_steps, ['[1, 2]']);
+assert.deepEqual(finding({ suggestion: 'return total\n  - discount;' }).fix_steps, ['return total\n  - discount;']);
+assert.deepEqual(finding({ fix_steps: [null, {}, '  '] }).fix_steps, []);
+assert.equal(finding({ title: '', detail: 'Missing flag' }).title, 'Missing flag');
+
+// auto mode: issues arrive as separate report_issue calls and are merged
+let sentTools = null;
+globalThis.fetch = async (url, o) => {
+  const body = JSON.parse(o.body);
+  if (body.tool_choice.type === 'tool') return { ok: false, status: 400, statusText: 'x', json: async () => ({ error: { message: 'tool_choice: type "tool" and "any" are not supported for this model.' } }) };
+  sentTools = body.tools;
+  return {
+    ok: true, status: 200,
+    json: async () => ({
+      stop_reason: 'tool_use', usage: {},
+      content: [
+        { type: 'tool_use', name: 'report_issue', input: { severity: 'nit', category: 'Style', file: 'b.js', title: 'Tiny', detail: 'd' } },
+        { type: 'tool_use', name: 'report_issue', input: { severity: 'critical', category: 'Bug', file: 'a.js', line: '4', title: 'Boom', detail: 'd2', fix_steps: ['Guard the call.'] } },
+        { type: 'tool_use', name: 'submit_review', input: { verdict: 'request_changes', quality_score: 8, score_reason: 'r', summary: 's', issues: '<parameter name="severity">nit' } },
+      ],
+    }),
+  };
+};
+const viaCalls = await runReview({ apiKey: 'k', model: 'm', system: 's', user: 'u' });
+assert.deepEqual(sentTools.map((x) => x.name), ['report_issue', 'submit_review']);
+assert.deepEqual(sentTools[0].input_schema, issueSchema);
+assert.ok(!('issues' in sentTools[1].input_schema.properties));
+assert.ok(!sentTools[1].input_schema.required.includes('issues'));
+assert.deepEqual(viaCalls.review.issues.map((i) => i.title), ['Boom', 'Tiny']); // sorted by severity
+assert.equal(viaCalls.review.quality_score, 4); // critical caps the score
+assert.equal(viaCalls.review.issues[0].line, '4');
+assert.deepEqual(viaCalls.review.issues[0].fix_steps, ['Guard the call.']);
+
 // user message + markdown
 const pr = detectPr('https://github.com/org/repo/pull/12');
 const meta = { title: 'Add login', description: 'Adds login', author: 'ravi', source: 'feat', target: 'main' };
@@ -349,4 +420,96 @@ const md = reviewToMarkdown({ pr, meta, review, prepared: p, model: 'claude-sonn
 assert.match(md, /\*\*Verdict:\*\* Request changes/);
 assert.match(md, /`src\/user.js:11`/);
 assert.match(md, /Duplicates \\\| validation/);
+assert.ok(md.includes('1. ```\n   use x()\n   return y\n   ```'));
+const stepsMd = reviewToMarkdown({ pr, meta, review: { ...review, issues: [scoped, finding({})] }, model: 'm' });
+assert.ok(stepsMd.includes('##### Wrong scope\n**Parameter** Tenant isolation\n\n**How to fix**\n\n1. Scope the query.\n2. Test another tenant.'));
+assert.ok(stepsMd.includes('_No fix provided._'));
+assert.ok(!stepsMd.includes('undefined'));
+
+// Exercise the same listeners that Chrome wakes up for navigation and tab changes.
+const events = {};
+const listen = (name) => ({ addListener: (handler) => { events[name] = handler; } });
+const win = { id: 2, type: 'normal', focused: true };
+const tab = { id: 42, windowId: win.id, active: true, status: 'complete', url: 'https://github.com/' };
+const session = {};
+const popupSettings = {};
+const hosts = ['https://github.com/*', 'https://gitlab.com/*', 'https://api.github.com/*'];
+const granted = [...hosts];
+const popups = [];
+globalThis.chrome = {
+  runtime: { getManifest: () => ({ host_permissions: hosts }) },
+  permissions: { getAll: async () => ({ origins: granted }) },
+  storage: {
+    local: { get: async (defaults) => ({ ...defaults, ...popupSettings }) },
+    session: {
+      get: async (key) => ({ [key]: session[key] }),
+      set: async (values) => Object.assign(session, values),
+      remove: async (key) => { delete session[key]; },
+    },
+  },
+  action: { openPopup: async (options) => popups.push(options.windowId) },
+  tabs: {
+    get: async () => ({ ...tab }), query: async () => [tab],
+    onUpdated: listen('update'), onActivated: listen('activate'), onRemoved: listen('remove'),
+  },
+  windows: { get: async () => win, onFocusChanged: listen('focus'), WINDOW_ID_NONE: -1 },
+};
+await import('../lib/auto-popup.js');
+assert.equal(siteOrigin(' https://GIT.Example.org:443/team/repo/-/merge_requests/1?view=diffs#L1 '), 'https://git.example.org');
+assert.equal(siteOrigin('git.example.org/'), 'https://git.example.org');
+assert.equal(siteOrigin('http://git.example.org:8080/'), 'http://git.example.org:8080');
+for (const invalid of ['', 'https://', 'not a site', 'file:///tmp', 'https://*.example.org', 'https://%2A.example.org', 'https://user:password@git.example.org', 'javascript:alert(1)']) {
+  assert.equal(siteOrigin(invalid), null);
+}
+assert.equal(gitlabPattern('https://api.github.com'), null);
+assert.equal(gitlabPattern('https://gitlab.com'), null);
+assert.equal(gitlabPattern('https://git.example.org'), 'https://git.example.org/*');
+assert.deepEqual(await addedSites(), []);
+const visit = (url) => {
+  tab.url = url;
+  return events.update(tab.id, { status: 'complete', url });
+};
+await Promise.all([visit(tab.url), events.activate({ tabId: tab.id }), events.focus(win.id)]);
+assert.deepEqual(popups, [win.id]);
+await visit('https://github.com/acme/project');
+assert.equal(popups.length, 1);
+await visit('https://github.com/acme/project/pull/42');
+tab.url += '/files#diff-1';
+await events.update(tab.id, { url: tab.url });
+await events.activate({ tabId: tab.id });
+assert.equal(popups.length, 2);
+tab.active = false;
+await visit('https://gitlab.com/group/project/-/merge_requests/23/diffs');
+assert.equal(popups.length, 2);
+tab.active = true;
+win.focused = false;
+await events.activate({ tabId: tab.id });
+assert.equal(popups.length, 2);
+win.focused = true;
+await events.focus(win.id);
+assert.equal(popups.length, 3);
+await visit('https://gitlab.com/group/project/-/merge_requests/23?tab=overview');
+await visit('https://gitlab.com/group/project');
+await visit('https://api.github.com/repos/acme/project');
+await visit('https://github.com.example.org/acme/project/pull/12');
+await visit('https://git.example.org/g/p/-/merge_requests/3');
+assert.equal(popups.length, 3);
+granted.push('https://git.example.org/*');
+assert.deepEqual(await addedSites(), ['https://git.example.org']);
+await visit(tab.url);
+assert.equal(popups.length, 4);
+granted.pop();
+await visit('https://git.example.org/g/p/-/merge_requests/4');
+assert.equal(popups.length, 4);
+popupSettings.autoPopup = 'requests';
+await visit('https://github.com/');
+assert.equal(popups.length, 4);
+await visit('https://github.com/acme/project/pull/9');
+assert.equal(popups.length, 5);
+popupSettings.autoPopup = 'off';
+await visit('https://github.com/acme/project/pull/10');
+assert.equal(popups.length, 5);
+await events.remove(tab.id);
+assert.deepEqual(session, {});
+delete globalThis.chrome;
 console.log('All unit tests passed');

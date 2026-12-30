@@ -1,6 +1,6 @@
 # PR Quality Reviewer (Chrome extension)
 
-Open a GitHub pull request or GitLab merge request (including self-hosted GitLab), click the extension button, and get a code-quality report in a new tab. The review runs on Claude using your own Anthropic API key.
+Open a GitHub pull request or GitLab merge request (including self-hosted GitLab) and choose **Review code quality** in the toolbar popup. The report opens in a new tab. The review runs on Claude using your own Anthropic API key.
 
 ## Prerequisites
 
@@ -59,6 +59,8 @@ Right-click the extension icon and choose **Options**, or click ⚙ in the popup
 - **Default model**: Sonnet 5.5 is the default. Haiku 5.5 is the fastest and cheapest; Opus 5.5 is the most thorough.
 - **GitHub token**: only for private GitHub repos. Use a fine-grained token with read-only *Pull requests* and *Contents* access.
 - **GitLab token**: usually not needed. The extension reads the MR through your logged-in GitLab session in that tab. Add a `read_api` token only if that fails.
+- **Git websites** lists the built-in sites and self-hosted GitLab sites with access. Paste your GitLab URL, click **Add website** and allow access in Chrome. **Remove** revokes access for that site immediately. You can still open the reviewer manually.
+- **Open the reviewer automatically** controls when the popup appears. By default it opens on your first visit to GitHub or GitLab in a tab and on each new pull or merge request. Select **Only on pull and merge requests** or **Never** to limit it.
 - **Review checklist**: your criteria (code quality, reusability and so on). The report scores each line.
 - **Project context**: stack, conventions and shared utilities you want the reviewer to enforce.
 - **Files to skip / max diff size**: lock files, minified files, build output and binaries are skipped by default.
@@ -68,16 +70,18 @@ Click **Save settings**.
 ## Use
 
 1. Open a PR/MR page, e.g. `https://gitlab.yourcompany.in/group/project/-/merge_requests/42` or `https://github.com/org/repo/pull/7`.
-2. Click the extension icon, pick a model if you want, and click **Review code quality**.
+2. The popup opens automatically on github.com and gitlab.com in Chrome 127 or later. You can also click the toolbar icon at any time. Pick a model if you want and click **Review code quality**. Opening the popup alone sends no review request.
 3. The report opens in a new tab with:
    - verdict (approve / approve with suggestions / request changes) and a 1–10 quality score
    - a plain-English summary of what the PR does, with the main changes grouped by area
    - your checklist, each item marked pass / concern / fail
-   - issues by severity with file and line, explanation and suggested fix
+   - issues by severity with the affected checklist parameter, file and line, a short description of the impact and numbered steps to fix it
    - strengths, questions for the author, and the list of reviewed and skipped files
 4. **Download** has the full report as PDF, an issues-only PDF, or Markdown. **Comment on PR** previews and posts the review as a PR or MR comment. **Re-run** reviews again, optionally with another model.
 
 Keep the MR tab open on the same page while the review runs. For GitLab, the extension reads the MR from that tab.
+
+For **self-hosted GitLab**, open the site, click the toolbar icon and select **Git websites**. The website address is filled in for you. Choose **Add website** and allow access to that site in Chrome. You can also enable automatic popups from the toolbar on a merge request.
 
 ## Notes
 
@@ -99,6 +103,8 @@ lib/claude.js      Anthropic API call and review schema
 lib/comment.js     posting the review as a PR/MR comment
 lib/markdown.js    Markdown export
 lib/settings.js    defaults and storage
+lib/auto-popup.js  service worker for automatic toolbar popups
+lib/popup-sites.js eligible sites and optional GitLab permissions
 styles/            CSS
 icons/             icons
 tests/             unit tests (node) and browser test (playwright)

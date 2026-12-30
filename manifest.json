@@ -1,15 +1,21 @@
 {
   "manifest_version": 3,
   "name": "PR Quality Reviewer",
-  "version": "1.5.2",
+  "version": "1.9.0",
   "description": "Review the code quality of the GitHub pull request or GitLab merge request you have open, using your Anthropic API key.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.github.com/*",
     "https://github.com/*",
+    "https://gitlab.com/*",
     "https://patch-diff.githubusercontent.com/*"
   ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": {
+    "service_worker": "lib/auto-popup.js",
+    "type": "module"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "Review this PR",

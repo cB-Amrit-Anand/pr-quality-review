@@ -1,12 +1,88 @@
 import { loadSettings, saveSettings, MODELS, DEFAULT_CHECKLIST, DEFAULTS } from './lib/settings.js';
 import { testKey } from './lib/claude.js';
+import { addedSites, BUILT_IN_SITES, gitlabPattern, siteOrigin } from './lib/popup-sites.js';
 
 const $ = (id) => document.getElementById(id);
-const FIELDS = ['anthropicKey', 'model', 'customModel', 'githubToken', 'gitlabToken', 'checklist', 'context', 'ignore', 'maxDiffChars', 'styleSkipChars'];
+const FIELDS = ['anthropicKey', 'model', 'customModel', 'autoPopup', 'githubToken', 'gitlabToken', 'checklist', 'context', 'ignore', 'maxDiffChars', 'styleSkipChars'];
 
 function setStatus(el, text, cls = '') {
   el.textContent = text;
   el.className = 'status ' + cls;
+}
+
+// Site access is saved immediately by Chrome, independently of Save settings.
+function setupWebsites() {
+  const input = $('siteUrl');
+  const status = $('siteStatus');
+  let sites = [];
+
+  function siteRow(origin) {
+    const row = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = origin;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = origin;
+    row.append(link);
+    if (BUILT_IN_SITES.includes(origin)) {
+      const label = document.createElement('span');
+      label.className = 'chip sev-nit';
+      label.textContent = 'Built in';
+      row.append(label);
+    } else {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', `Remove ${origin}`);
+      remove.addEventListener('click', () => changeAccess(origin, false, remove));
+      row.append(remove);
+    }
+    return row;
+  }
+
+  async function refresh() {
+    sites = [...BUILT_IN_SITES, ...await addedSites()];
+    $('siteList').replaceChildren(...sites.map(siteRow));
+  }
+
+  async function changeAccess(origin, add, button) {
+    const pattern = gitlabPattern(origin);
+    if (!pattern) return setStatus(status, 'Enter the address of a self-hosted GitLab site.', 'err');
+    const access = { origins: [pattern] };
+    button.disabled = true;
+    try {
+      const granted = add ? await chrome.permissions.request(access) : await chrome.permissions.remove(access);
+      await refresh();
+      if (add && !granted) return setStatus(status, 'Access declined. Click Add website to try again.', 'err');
+      if (sites.includes(origin) !== add) throw new Error('Site access did not change.');
+      if (add) input.value = '';
+      input.focus();
+      setStatus(status, `${add ? 'Added' : 'Removed'} ${origin}.`, 'ok');
+    } catch {
+      setStatus(status, 'Could not update site access. Check extension permissions in Chrome and try again.', 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  $('siteForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const origin = siteOrigin(input.value);
+    if (!origin) return setStatus(status, 'Enter a valid HTTP or HTTPS site without credentials or wildcards.', 'err');
+    if (sites.includes(origin)) return setStatus(status, 'This website is already on the list.');
+    changeAccess(origin, true, $('addSite'));
+  });
+  input.addEventListener('input', () => setStatus(status, ''));
+
+  // Reflect changes made from the toolbar or Chrome's site access controls.
+  const reload = () => refresh().catch(() => setStatus(status, 'Could not read site access. Reload Settings.', 'err'));
+  chrome.permissions.onAdded.addListener(reload);
+  chrome.permissions.onRemoved.addListener(reload);
+  reload().then(() => {
+    const origin = siteOrigin(new URLSearchParams(location.search).get('site'));
+    if (gitlabPattern(origin) && !sites.includes(origin)) input.value = origin;
+  });
 }
 
 (async () => {
@@ -19,6 +95,7 @@ function setStatus(el, text, cls = '') {
 
   const s = await loadSettings();
   for (const f of FIELDS) $(f).value = s[f];
+  setupWebsites();
 
   $('toggleKey').addEventListener('click', () => {
     const el = $('anthropicKey');

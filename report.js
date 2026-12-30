@@ -1,9 +1,9 @@
 import { loadSettings, MODELS, modelLabel } from './lib/settings.js';
 import { detectPr, fetchPr, fileLink, reportFileName } from './lib/sources.js';
 import { prepareDiff } from './lib/diff.js';
-import { runReview, buildUserMessage, SYSTEM_PROMPT, isInconsistent } from './lib/claude.js';
+import { runReview, buildUserMessage, SYSTEM_PROMPT, isInconsistent, normalize } from './lib/claude.js';
 import { postComment } from './lib/comment.js';
-import { reviewToMarkdown, VERDICT_LABEL, STATUS_LABEL } from './lib/markdown.js';
+import { reviewToMarkdown, VERDICT_LABEL, STATUS_LABEL, scoreBand, scoreWhy } from './lib/markdown.js';
 
 const params = new URLSearchParams(location.search);
 const tabId = params.has('tab') ? Number(params.get('tab')) : null;
@@ -127,6 +127,53 @@ function cap(s) {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+// Support inline identifiers while keeping all model output as text nodes.
+function issueText(text) {
+  return text.split(/`([^`\n]+)`/g).map((part, index) => index % 2 ? el('code', {}, part) : part);
+}
+
+function issueLocation(issue, meta) {
+  const { file, line } = issue;
+  if (!file) return null;
+  const nameStart = file.lastIndexOf('/') + 1;
+  const link = el(
+    'a',
+    { href: pr.url, target: '_blank', rel: 'noopener', title: 'Open this file in the PR' },
+    file.slice(0, nameStart), el('wbr'), file.slice(nameStart), line ? `:${line}` : ''
+  );
+  fileLink(pr, meta, file, line)
+    .then((url) => {
+      if (url) link.setAttribute('href', url);
+    })
+    .catch(() => {});
+  return el('div', { class: 'issue-loc' }, link);
+}
+
+function renderIssue(issue, meta, severityHelp) {
+  const { severity, category, title, detail, fix_steps: steps } = issue;
+  return el(
+    'article',
+    { class: `issue ${severity}` },
+    el(
+      'div',
+      { class: 'issue-top' },
+      el('span', { class: `chip sev-${severity}`, title: severityHelp }, cap(severity)),
+      el('span', { class: 'issue-parameter' }, 'Parameter ', el('strong', {}, category)),
+      issueLocation(issue, meta)
+    ),
+    el('h3', { class: 'issue-title' }, issueText(title)),
+    detail ? el('p', { class: 'issue-detail' }, issueText(detail)) : null,
+    el(
+      'div',
+      { class: 'issue-fix' },
+      el('h4', {}, 'How to fix'),
+      steps.length
+        ? el('ol', {}, steps.map((step) => el('li', {}, step.includes('\n') ? el('code', {}, step) : issueText(step))))
+        : el('span', { class: 'muted' }, 'No fix provided.')
+    )
+  );
+}
+
 function renderReport() {
   clearInterval(timerHandle);
   const { meta, review: r, prepared, usage, model, durationMs, incomplete } = state;
@@ -158,6 +205,12 @@ function renderReport() {
           el('span', { class: 'del' }, `−${prepared.removed}`)
         ),
         meta.state === 'draft' ? el('span', { class: 'chip sev-nit' }, 'Draft') : null
+      ),
+      el(
+        'div',
+        { class: `score-why band-${scoreBand(r.quality_score).key}` },
+        el('strong', {}, `${r.quality_score}/10 · ${scoreBand(r.quality_score).label}: `),
+        scoreWhy(r)
       )
     ),
     el(
@@ -166,7 +219,7 @@ function renderReport() {
       el('span', { class: `chip verdict v-${r.verdict}` }, VERDICT_LABEL[r.verdict]),
       el(
         'div',
-        { class: 'score', title: 'Quality score out of 10: 9-10 excellent · 7-8 good · 5-6 needs work · 3-4 significant problems · 1-2 broken or unsafe', style: `background: conic-gradient(${color} ${pct}%, var(--surface-2) 0)` },
+        { class: 'score', title: 'Quality score out of 10: 9-10 good · 5-8 average · 1-4 poor. It is Claude\'s overall judgement of the change, capped by the issues found: any critical issue = 4 or lower, any major issue = 7 or lower.', style: `background: conic-gradient(${color} ${pct}%, var(--surface-2) 0)` },
         el('span', {}, String(r.quality_score), el('small', {}, '/10'))
       )
     )
@@ -248,36 +301,7 @@ function renderReport() {
   const drawIssues = () => {
     issuesBox.setAttribute('data-filter', filter);
   };
-  const issueLoc = (i) => {
-    const label = i.line ? `${i.file}:${i.line}` : i.file;
-    const a = el('a', { href: `${pr.url}`, target: '_blank', rel: 'noopener', title: 'Open this file in the PR' }, label);
-    fileLink(pr, state.meta, i.file, i.line)
-      .then((url) => {
-        if (url) a.setAttribute('href', url);
-      })
-      .catch(() => {});
-    return el('div', { class: 'issue-loc' }, a);
-  };
-  issuesBox.replaceChildren(
-    ...r.issues.map((i) =>
-      el(
-        'div',
-        { class: `issue ${i.severity}` },
-        el(
-          'div',
-          { class: 'issue-top' },
-          el('span', { class: `chip sev-${i.severity}`, title: SEV_HELP[i.severity] }, cap(i.severity)),
-          el('span', { class: 'issue-title' }, i.title),
-          el('span', { class: 'issue-cat' }, `· ${i.category}`)
-        ),
-        i.file ? issueLoc(i) : null,
-        el('p', {}, i.detail),
-        i.suggestion
-          ? el('div', {}, el('div', { class: 'suggestion-label' }, 'Suggestion'), el('pre', { class: 'suggestion' }, i.suggestion))
-          : null
-      )
-    )
-  );
+  issuesBox.replaceChildren(...r.issues.map((i) => renderIssue(i, meta, SEV_HELP[i.severity])));
   const legend = el(
     'div',
     { class: 'sev-legend muted' },
@@ -288,7 +312,7 @@ function renderReport() {
     { class: 'card issues-card' },
     el('h2', {}, 'Issues', el('span', { class: 'count' }, `(${r.issues.length})`)),
     r.issues.length ? [filterBar, issuesBox, legend] : isInconsistent(r)
-      ? el('div', { class: 'warnbox' }, 'The model gave a low score or "request changes" but did not list any individual issues, so this result is not reliable. The summary above describes what it found. Click Re-run (try another model if it repeats).')
+      ? el('div', { class: 'warnbox' }, 'The model gave a low score or "request changes" but did not list any individual issues, so this result is not reliable. The summary above describes what it found. Click Re-run (try another model if it repeats).', state.debug ? el('details', { class: 'debug' }, el('summary', {}, 'Technical details'), el('pre', {}, `issues field: ${state.debug.issuesType}\nstop reason: ${state.debug.stopReason}\n${state.debug.issuesSample}`)) : null)
       : el('div', { class: 'no-issues' }, 'No issues found in the reviewed changes.')
   );
   if (r.issues.length) {
@@ -417,6 +441,7 @@ async function run(modelId) {
       usage: result.usage,
       model: result.model,
       incomplete: result.incomplete,
+      debug: result.debug || null,
       durationMs: Date.now() - started,
     };
     try {
@@ -548,6 +573,7 @@ document.getElementById('rerun').addEventListener('click', () => {
   if (cached && pr) {
     try {
       state = JSON.parse(cached);
+      state.review = normalize(state.review); // Upgrade cached single-suggestion reviews without another API call.
       fillModelPicker(params.get('model'));
       renderReport();
       return;

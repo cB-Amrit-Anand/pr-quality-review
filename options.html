@@ -17,15 +17,29 @@
     label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; }
     .hint { font-size: 12.5px; color: var(--muted); margin-top: 5px; }
     .inline { display: flex; gap: 8px; align-items: center; }
-    .inline input { flex: 1; }
+    .inline input { flex: 1; min-width: 0; }
+    #git-websites { scroll-margin-top: 20px; }
+    #siteStatus:empty { display: none; }
+    #siteList { margin: 14px 0 18px; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 8px; }
+    #siteList li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+    #siteList li + li { border-top: 1px solid var(--border); }
+    #siteList a { flex: 1; overflow-wrap: anywhere; }
+    #siteList button { font-size: 12px; padding: 4px 10px; color: var(--red); }
+    #siteList button:hover { background: var(--red-soft); }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .status { font-size: 13px; margin-top: 6px; min-height: 18px; }
+    .status { font-size: 13px; margin-top: 6px; min-height: 18px; overflow-wrap: anywhere; }
     .ok { color: var(--green); }
     .err { color: var(--red); }
     .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); padding: 12px 24px; }
     .savebar .inner { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
     .savebar .spacer { flex: 1; }
     code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+    @media (max-width: 560px) {
+      .page { padding-inline: 12px; }
+      .card { padding: 16px; }
+      .two { grid-template-columns: minmax(0, 1fr); }
+      #siteForm .inline { flex-direction: column; align-items: stretch; }
+    }
   </style>
 </head>
 <body>
@@ -60,9 +74,33 @@
       </div>
     </section>
 
+    <section class="card" id="git-websites" aria-labelledby="sitesTitle">
+      <h2 id="sitesTitle">Git websites</h2>
+      <p>Add a self-hosted GitLab website to open the reviewer there. Chrome will ask for access to that site.</p>
+      <form id="siteForm">
+        <label for="siteUrl">GitLab website URL</label>
+        <div class="inline">
+          <input type="text" inputmode="url" id="siteUrl" placeholder="https://gitlab.example.com" spellcheck="false" autocomplete="off" aria-describedby="siteHint siteStatus">
+          <button type="submit" class="btn btn-primary" id="addSite">Add website</button>
+        </div>
+        <div class="hint" id="siteHint">Paste a website or merge request link. Changes to this list take effect immediately.</div>
+        <div id="siteStatus" class="status" role="status"></div>
+      </form>
+      <ul id="siteList" aria-label="Git websites"></ul>
+      <div class="field">
+        <label for="autoPopup">Open the reviewer automatically</label>
+        <select id="autoPopup">
+          <option value="sites">Git websites and new requests</option>
+          <option value="requests">Only on pull and merge requests</option>
+          <option value="off">Never</option>
+        </select>
+        <div class="hint">Chrome 127 or later. Reviews start only when you click Review code quality.</div>
+      </div>
+    </section>
+
     <section class="card">
       <h2>Repository access</h2>
-      <p>GitLab (including self-hosted) uses your logged-in browser session, so a token is usually not needed. GitHub needs a token for private repositories.</p>
+      <p>GitHub and GitLab use your signed-in browser session when available.</p>
       <div class="field">
         <label for="githubToken">GitHub token</label>
         <input type="password" id="githubToken" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
